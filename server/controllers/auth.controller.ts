@@ -157,8 +157,9 @@ export class AuthController {
       res.status(401).json({ success: false, error: "Invalid credentials." });
       return;
     }
-    const hash = SecurityService.hashPassword(password, user.passwordSalt);
-    if (hash !== user.passwordHash) {
+    const hash = Buffer.from(SecurityService.hashPassword(password, user.passwordSalt), "hex");
+    const stored = Buffer.from(String(user.passwordHash || ""), "hex");
+    if (stored.length !== hash.length || !crypto.timingSafeEqual(stored, hash)) {
       res.status(401).json({ success: false, error: "Invalid credentials." });
       return;
     }

@@ -19,8 +19,8 @@ class QueueService {
     return queueRepository.create({ campaignId, leadId, to, subject, body, scheduledAt, priority });
   }
 
-  public async retryQueueItem(id: string): Promise<boolean> {
-    const ok = await queueRepository.retry(id);
+  public async retryQueueItem(id: string, workspaceId?: string): Promise<boolean> {
+    const ok = await queueRepository.retry(id, workspaceId);
     if (ok) {
       await auditRepository.log({
         action: `Manual retry triggered for queue item ${id}`,
@@ -31,8 +31,8 @@ class QueueService {
     return ok;
   }
 
-  public async retryCampaignQueue(campaignId: string): Promise<number> {
-    const n = await queueRepository.retryCampaignFailed(campaignId);
+  public async retryCampaignQueue(campaignId: string, workspaceId?: string): Promise<number> {
+    const n = await queueRepository.retryCampaignFailed(campaignId, workspaceId);
     if (n > 0) {
       await auditRepository.log({
         action: `Bulk retry triggered for campaign ${campaignId} queue`,
@@ -43,14 +43,14 @@ class QueueService {
     return n;
   }
 
-  public async deleteQueueItem(id: string): Promise<boolean> {
-    const ok = await queueRepository.remove(id);
+  public async deleteQueueItem(id: string, workspaceId?: string): Promise<boolean> {
+    const ok = await queueRepository.remove(id, workspaceId);
     if (ok) await auditRepository.log({ action: `Deleted queue item ${id}`, category: "QUEUE" });
     return ok;
   }
 
-  public async clearFailedItems(): Promise<number> {
-    const n = await queueRepository.clearFailed();
+  public async clearFailedItems(workspaceId?: string): Promise<number> {
+    const n = await queueRepository.clearFailed(workspaceId);
     if (n > 0) {
       await auditRepository.log({
         action: "Cleared all failed queue items",

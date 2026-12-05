@@ -51,10 +51,14 @@ function mapTemplate(r: any): TemplateRow {
   };
 }
 
+const wsOf = (req: Request) => (req as any).workspaceId as string;
+
 export class TemplatesController {
-  public static async list(_req: Request, res: Response): Promise<void> {
+  public static async list(req: Request, res: Response): Promise<void> {
+    // Scoped to the caller's workspace (previously listed every tenant's templates).
     const r = await pool.query(
-      "SELECT * FROM templates WHERE deleted_at IS NULL ORDER BY created_at DESC"
+      "SELECT * FROM templates WHERE deleted_at IS NULL AND workspace_id = $1 ORDER BY created_at DESC",
+      [wsOf(req)]
     );
     res.json({ success: true, data: r.rows.map(mapTemplate) });
   }
@@ -68,9 +72,9 @@ export class TemplatesController {
     const id = `tpl-${Date.now()}-${crypto.randomUUID().split("-")[0]}`;
     const variables = extractVariables(subject, body);
     const r = await pool.query(
-      `INSERT INTO templates (id, name, subject, body, category, variables, current_version)
-       VALUES ($1,$2,$3,$4,$5,$6::jsonb,1) RETURNING *`,
-      [id, name, subject, body, category || "Outbound", JSON.stringify(variables)]
+      `INSERT INTO templates (id, name, subject, body, category, variables, current_version, workspace_id)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,1,$7) RETURNING *`,
+      [id, name, subject, body, category || "Outbound", JSON.stringify(variables), wsOf(req)]
     );
     const template = mapTemplate(r.rows[0]);
     await templateVersionRepository.record({
@@ -88,8 +92,8 @@ export class TemplatesController {
   public static async update(req: AuthenticatedRequest, res: Response): Promise<void> {
     const { id } = req.params;
     const existing = await pool.query(
-      "SELECT * FROM templates WHERE id = $1 AND deleted_at IS NULL",
-      [id]
+      "SELECT * FROM templates WHERE id = $1 AND deleted_at IS NULL AND workspace_id = $2",
+      [id, wsOf(req)]
     );
     if (!existing.rows[0]) { res.status(404).json({ success: false, error: "not found" }); return; }
     const cur = mapTemplate(existing.rows[0]);
@@ -101,8 +105,8 @@ export class TemplatesController {
     const variables = extractVariables(nextSubject, nextBody);
     const r = await pool.query(
       `UPDATE templates SET name=$1, subject=$2, body=$3, category=$4, variables=$5::jsonb,
-              current_version=$6, updated_at=NOW() WHERE id=$7 RETURNING *`,
-      [nextName, nextSubject, nextBody, nextCategory, JSON.stringify(variables), nextVersion, id]
+              current_version=$6, updated_at=NOW() WHERE id=$7 AND workspace_id=$8 RETURNING *`,
+      [nextName, nextSubject, nextBody, nextCategory, JSON.stringify(variables), nextVersion, id, wsOf(req)]
     );
     await templateVersionRepository.record({
       templateId: id,
@@ -119,17 +123,17 @@ export class TemplatesController {
   public static async duplicate(req: AuthenticatedRequest, res: Response): Promise<void> {
     const { id } = req.params;
     const existing = await pool.query(
-      "SELECT * FROM templates WHERE id = $1 AND deleted_at IS NULL",
-      [id]
+      "SELECT * FROM templates WHERE id = $1 AND deleted_at IS NULL AND workspace_id = $2",
+      [id, wsOf(req)]
     );
     if (!existing.rows[0]) { res.status(404).json({ success: false, error: "not found" }); return; }
     const cur = mapTemplate(existing.rows[0]);
     const newId = `tpl-${Date.now()}-${crypto.randomUUID().split("-")[0]}`;
     const newName = `${cur.name} (copy)`;
     const r = await pool.query(
-      `INSERT INTO templates (id, name, subject, body, category, variables, current_version)
-       VALUES ($1,$2,$3,$4,$5,$6::jsonb,1) RETURNING *`,
-      [newId, newName, cur.subject, cur.body, cur.category, JSON.stringify(cur.variables)]
+      `INSERT INTO templates (id, name, subject, body, category, variables, current_version, workspace_id)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,1,$7) RETURNING *`,
+      [newId, newName, cur.subject, cur.body, cur.category, JSON.stringify(cur.variables), wsOf(req)]
     );
     await templateVersionRepository.record({
       templateId: newId,
@@ -147,8 +151,8 @@ export class TemplatesController {
     const { id } = req.params;
     const values = (req.body?.variables || {}) as Record<string, string>;
     const existing = await pool.query(
-      "SELECT * FROM templates WHERE id = $1 AND deleted_at IS NULL",
-      [id]
+      "SELECT * FROM templates WHERE id = $1 AND deleted_at IS NULL AND workspace_id = $2",
+      [id, wsOf(req)]
     );
     if (!existing.rows[0]) { res.status(404).json({ success: false, error: "not found" }); return; }
     const cur = mapTemplate(existing.rows[0]);
@@ -166,13 +170,19 @@ export class TemplatesController {
 
   public static async history(req: Request, res: Response): Promise<void> {
     const { id } = req.params;
+    const own = await pool.query("SELECT 1 FROM templates WHERE id = $1 AND workspace_id = $2", [id, wsOf(req)]);
+    if (!own.rows[0]) { res.status(404).json({ success: false, error: "not found" }); return; }
     const rows = await templateVersionRepository.listByTemplate(id);
     res.json({ success: true, data: rows });
   }
 
   public static async remove(req: Request, res: Response): Promise<void> {
     const { id } = req.params;
-    await pool.query("UPDATE templates SET deleted_at = NOW() WHERE id = $1", [id]);
+    const r = await pool.query(
+      "UPDATE templates SET deleted_at = NOW() WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+      [id, wsOf(req)]
+    );
+    if (!r.rowCount) { res.status(404).json({ success: false, error: "not found" }); return; }
     res.json({ success: true });
   }
 }

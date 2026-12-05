@@ -32,6 +32,7 @@ import { requestContextMiddleware } from "./server/middleware/requestContext.mid
 import { initDatabase, pool } from "./server/services/db.service";
 import { redisService } from "./server/services/redis.service";
 import apiRouter from "./server/routes/api.routes";
+import { mountMcp } from "./server/mcp";
 import { queueWorker } from "./server/workers/queue.worker";
 import { webSocketService } from "./server/services/websocket.service";
 import { queueRepository, campaignRepository, replyRepository, smtpRepository, auditRepository } from "./server/db/repositories";
@@ -48,7 +49,17 @@ import {
 const app = express();
 const server = http.createServer(app);
 
+// Behind nginx (docker-compose / k8s): trust the first proxy hop so req.ip is
+// the real client. Without this every user shared nginx's IP and therefore
+// one 150 req/min rate-limit bucket.
+app.set("trust proxy", 1);
+
 // ---------- Request context + structured HTTP logging (Phase 3.5) ----------
+
+// Counted first so /api traffic is included (it used to be registered after
+// the API router, so it only ever counted non-API hits).
+let httpRequestsTotal = 0;
+app.use((_req, _res, next) => { httpRequestsTotal++; next(); });
 
 app.use(requestContextMiddleware);
 app.use(
@@ -93,10 +104,11 @@ app.post("/unsubscribe/:token", TrackingController.unsubscribe.bind(TrackingCont
 app.use("/api", apiRouter);
 app.use("/api/v1", apiRouter);
 
+// ---------- Claude MCP connector (/mcp + OAuth) ----------
+mountMcp(app);
+
 // ---------- Observability ----------
 
-let httpRequestsTotal = 0;
-app.use((_req, _res, next) => { httpRequestsTotal++; next(); });
 
 app.get("/metrics", async (_req: Request, res: Response) => {
   try {

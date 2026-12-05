@@ -125,6 +125,8 @@ services:
       REDIS_URL:    ${REDIS_URL_DOCKER:-redis://redis:6379}
       APP_URL:      ${APP_URL:-https://localhost}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-${APP_URL:-https://localhost}}
+      # Claude MCP connector: public https URL of this portal (defaults to APP_URL).
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
       # Secrets — the .env file ships strong defaults; :- (not :?) so
       # `docker compose config` never fails on a fresh checkout. In a real
       # production deploy you MUST rotate these — they are checked into

@@ -13,7 +13,7 @@
 
 import { Request, Response } from "express";
 import { config } from "../config";
-import { smtpRepository } from "../db/repositories";
+import { smtpRepository, emailAccountRepository } from "../db/repositories";
 
 export class SyncController {
   public static initiateGoogleOAuth(req: Request, res: Response): void {
@@ -66,18 +66,33 @@ export class SyncController {
     );
   }
 
-  public static async getSyncedAccounts(_req: Request, res: Response): Promise<void> {
-    // For now we surface any SMTP account tagged as provider-linked.
-    const all = await smtpRepository.list();
-    const synced = all.filter((a) => (a as any).provider != null);
-    res.json({ success: true, count: synced.length, accounts: synced });
+  public static async getSyncedAccounts(req: Request, res: Response): Promise<void> {
+    // Scoped to the caller's workspace (was an unscoped list of every tenant's
+    // SMTP rows). Includes the Phase-4 unified mailboxes that can receive mail.
+    const ws = (req as any).workspaceId as string | undefined;
+    const legacy = (await smtpRepository.list(ws)).filter((a) => (a as any).provider != null);
+    const mailboxes = (await emailAccountRepository.list(ws))
+      .filter((a: any) => a.provider !== "ses" && !a.deletedAt)
+      .map((a: any) => ({ id: a.id, email: a.email, provider: a.provider, isActive: a.isActive }));
+    res.json({ success: true, count: legacy.length + mailboxes.length, accounts: [...legacy, ...mailboxes] });
   }
 
-  public static async triggerManualSync(_req: Request, res: Response): Promise<void> {
-    res.status(501).json({
-      success: false,
-      error:
-        "Manual mailbox sync ships in Phase 2 alongside the IMAP polling worker.",
-    });
+  /**
+   * Queue a one-shot inbox sync for every active, receive-capable mailbox in
+   * the workspace. Previously a 501 stub even though the IMAP/Gmail/Graph
+   * sync worker (mailboxSyncQueue) has shipped.
+   */
+  public static async triggerManualSync(req: Request, res: Response): Promise<void> {
+    const ws = (req as any).workspaceId as string | undefined;
+    if (!ws) { res.status(500).json({ success: false, error: "workspace context missing" }); return; }
+    const { triggerOneShotSync } = await import("../queues/mailboxSyncQueue");
+    const accounts = (await emailAccountRepository.list(ws)).filter(
+      (a: any) => a.provider !== "ses" && a.isActive && !a.deletedAt
+    );
+    const jobs: Array<{ accountId: string; jobId: string }> = [];
+    for (const a of accounts) {
+      jobs.push({ accountId: a.id, jobId: await triggerOneShotSync(a.id, ws) });
+    }
+    res.json({ success: true, queued: jobs.length, jobs });
   }
 }

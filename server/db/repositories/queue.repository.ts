@@ -38,10 +38,11 @@ export const queueRepository = {
     return mapQueueItem(r.rows[0]);
   },
 
-  async listPage(filter: { campaignId?: string; status?: QueueItemStatus }, page: number, limit: number): Promise<{ items: QueueItem[]; total: number }> {
+  async listPage(filter: { campaignId?: string; status?: QueueItemStatus; workspaceId?: string }, page: number, limit: number): Promise<{ items: QueueItem[]; total: number }> {
     const conds: string[] = [];
     const values: unknown[] = [];
     let i = 1;
+    if (filter.workspaceId) { conds.push(`campaign_id IN (SELECT id FROM campaigns WHERE workspace_id = $${i++})`); values.push(filter.workspaceId); }
     if (filter.campaignId) { conds.push(`campaign_id = $${i++}`); values.push(filter.campaignId); }
     if (filter.status) { conds.push(`status = $${i++}`); values.push(filter.status); }
     const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
@@ -103,30 +104,40 @@ export const queueRepository = {
     );
   },
 
-  async retry(id: string): Promise<boolean> {
+  async retry(id: string, workspaceId?: string): Promise<boolean> {
     const r = await pool.query(
-      `UPDATE queue SET status = 'QUEUED', attempts = 0, error_message = NULL, scheduled_at = NOW() WHERE id = $1`,
-      [id]
+      `UPDATE queue SET status = 'QUEUED', attempts = 0, error_message = NULL, scheduled_at = NOW()
+       WHERE id = $1 AND ($2::text IS NULL OR campaign_id IN (SELECT id FROM campaigns WHERE workspace_id = $2))`,
+      [id, workspaceId ?? null]
     );
     return (r.rowCount ?? 0) > 0;
   },
 
-  async retryCampaignFailed(campaignId: string): Promise<number> {
+  async retryCampaignFailed(campaignId: string, workspaceId?: string): Promise<number> {
     const r = await pool.query(
       `UPDATE queue SET status = 'QUEUED', attempts = 0, error_message = NULL, scheduled_at = NOW()
-       WHERE campaign_id = $1 AND status = 'FAILED'`,
-      [campaignId]
+       WHERE campaign_id = $1 AND status = 'FAILED'
+         AND ($2::text IS NULL OR campaign_id IN (SELECT id FROM campaigns WHERE workspace_id = $2))`,
+      [campaignId, workspaceId ?? null]
     );
     return r.rowCount ?? 0;
   },
 
-  async remove(id: string): Promise<boolean> {
-    const r = await pool.query("DELETE FROM queue WHERE id = $1", [id]);
+  async remove(id: string, workspaceId?: string): Promise<boolean> {
+    const r = await pool.query(
+      `DELETE FROM queue WHERE id = $1
+         AND ($2::text IS NULL OR campaign_id IN (SELECT id FROM campaigns WHERE workspace_id = $2))`,
+      [id, workspaceId ?? null]
+    );
     return (r.rowCount ?? 0) > 0;
   },
 
-  async clearFailed(): Promise<number> {
-    const r = await pool.query("DELETE FROM queue WHERE status = 'FAILED'");
+  async clearFailed(workspaceId?: string): Promise<number> {
+    const r = await pool.query(
+      `DELETE FROM queue WHERE status = 'FAILED'
+         AND ($1::text IS NULL OR campaign_id IN (SELECT id FROM campaigns WHERE workspace_id = $1))`,
+      [workspaceId ?? null]
+    );
     return r.rowCount ?? 0;
   },
 

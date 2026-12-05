@@ -14,6 +14,7 @@ import {
   Flame,
   Key
 } from "lucide-react";
+import ClaudeConnectorPanel from "./ClaudeConnectorPanel";
 
 export default function SettingsView() {
   const [minDelay, setMinDelay] = useState(120);
@@ -163,6 +164,9 @@ export default function SettingsView() {
               </p>
             </div>
           </div>
+
+          {/* Claude MCP connector */}
+          <ClaudeConnectorPanel />
 
           {/* Database Admin Wiping Feature */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm animate-none" id="seed-manager-card">

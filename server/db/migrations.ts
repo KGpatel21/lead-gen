@@ -1066,6 +1066,45 @@ const STATEMENTS: string[] = [
   `ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS ai_model             VARCHAR`,
   `ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS embedding_provider   VARCHAR`,
   `ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS embedding_model      VARCHAR`,
+
+  // ---- Claude MCP integration ----------------------------------------------
+  // OAuth 2.1 clients registered by Claude (dynamic client registration).
+  `CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
+    client_id     VARCHAR PRIMARY KEY,
+    client_json   JSONB NOT NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  // Short-lived authorization codes (PKCE). Stored hashed.
+  `CREATE TABLE IF NOT EXISTS mcp_oauth_codes (
+    code_hash       VARCHAR PRIMARY KEY,
+    client_id       VARCHAR NOT NULL,
+    user_id         VARCHAR NOT NULL,
+    workspace_id    VARCHAR NOT NULL,
+    code_challenge  VARCHAR NOT NULL,
+    redirect_uri    TEXT NOT NULL,
+    scopes          TEXT NOT NULL DEFAULT '',
+    resource        TEXT,
+    expires_at      TIMESTAMPTZ NOT NULL,
+    used_at         TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  // Access / refresh / personal tokens. Only SHA-256 hashes are stored.
+  `CREATE TABLE IF NOT EXISTS mcp_tokens (
+    id            VARCHAR PRIMARY KEY,
+    token_hash    VARCHAR NOT NULL UNIQUE,
+    kind          VARCHAR NOT NULL,
+    client_id     VARCHAR NOT NULL,
+    user_id       VARCHAR NOT NULL,
+    workspace_id  VARCHAR NOT NULL,
+    scopes        TEXT NOT NULL DEFAULT '',
+    label         VARCHAR,
+    resource      TEXT,
+    expires_at    TIMESTAMPTZ,
+    last_used_at  TIMESTAMPTZ,
+    revoked_at    TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens (user_id, kind)`,
 ];
 
 export async function runMigrations(): Promise<void> {

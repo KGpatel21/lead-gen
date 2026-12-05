@@ -75,6 +75,7 @@ Postgres — email_events + emails.status = SENT
 - [Health & Metrics](#health--metrics)
 - [Testing](#testing)
 - [Troubleshooting](#troubleshooting)
+- [Claude MCP connector](#claude-mcp-connector-control-the-portal-from-claude)
 - [Known Issues](#known-issues)
 - [Roadmap](#roadmap)
 - [License](#license)
@@ -868,6 +869,59 @@ VOYAGE_API_KEY=pa-...           # voyage
 GEMINI_API_KEY=AIzaSy...        # gemini (also used by the LLM path)
 OLLAMA_BASE_URL=http://ollama:11434  # local models
 ```
+
+## Claude MCP connector (control the portal from Claude)
+
+The backend exposes a remote [MCP](https://modelcontextprotocol.io) server at
+**`<APP_URL>/mcp`**, so Claude (phone, web or desktop) can run the portal for
+you: "pause the dentists campaign", "add these 20 leads to Austin Roofers and
+start it", "cancel everything still queued in Q4 Promo", "what replied today?".
+
+**137 tools** cover every API route: campaigns (create, edit, start/resume,
+pause, cancel, send, clone, archive, delete), leads (add, bulk, CSV import,
+edit, CRM stage, send now, AI research), sequences and prospects, holidays,
+follow-up rules, lead discovery, replies, agents/automation, queue
+(retry/delete/clear), mailboxes and sender pools, domains, suppressions,
+templates, signatures, prompts, knowledge bases (incl. adding text) and
+billing links. `list_portal_endpoints` + `portal_api_request` reach anything
+else. Tools call the portal's own REST API in-process with a 5-minute JWT for
+the signed-in user, so validation, workspace isolation and audit logging are
+identical to the web UI.
+
+### Connect from Claude (OAuth — recommended)
+
+1. `APP_URL` must be the portal's public **https://** URL (Claude refuses
+   plain http). `MCP_PUBLIC_URL` overrides it if they differ.
+2. In Claude: **Settings → Connectors → Add custom connector** → URL
+   `https://<your-portal>/mcp`.
+3. Claude opens the portal sign-in page → sign in with your portal email and
+   password → done. Access tokens last 1 h and refresh automatically for 90 days.
+4. Revoke any time in the portal under **Settings → Claude Connector (MCP)**.
+
+### Static token (Claude Code / Desktop config / scripts)
+
+Create a personal token under **Settings → Claude Connector (MCP)** (or
+`POST /api/mcp/tokens {"label":"Claude Code"}`), then:
+
+```bash
+claude mcp add --transport http outbound https://<your-portal>/mcp \
+  --header "Authorization: Bearer obp_…"
+node scripts/mcp-smoke.mjs https://<your-portal>/mcp obp_…   # quick check
+```
+
+### Endpoints served
+
+| Path | Purpose |
+|---|---|
+| `POST /mcp` | Streamable-HTTP MCP endpoint (stateless, JSON responses) |
+| `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server` | OAuth discovery |
+| `/register`, `/authorize`, `/token`, `/revoke`, `/mcp-oauth/login` | OAuth 2.1 + PKCE + dynamic client registration |
+| `GET/POST/DELETE /api/mcp/tokens` | Personal tokens and connected-Claude sessions |
+
+Nginx routes all of these to the backend (`nginx/shared_locations.conf`).
+`npm run check:mcp` (also in CI) fails if a new API route has no MCP tool.
+
+---
 
 ## Known Issues
 

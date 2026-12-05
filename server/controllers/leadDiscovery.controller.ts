@@ -12,6 +12,8 @@ import {
   businessProfileRepository,
   emailRepository,
   campaignRepository,
+  emailAccountRepository,
+  smtpRepository,
 } from "../db/repositories";
 import { placesService, PlacesNotConfiguredError } from "../services/places.service";
 import { firecrawlService, FirecrawlNotConfiguredError } from "../services/firecrawl.service";
@@ -34,6 +36,21 @@ function apiError(res: Response, err: unknown) {
   const msg = anyErr?.message || String(err);
   console.error("[leadDiscovery] error:", msg);
   res.status(500).json({ success: false, error: msg });
+}
+
+/**
+ * Resolve a campaign only if it belongs to the caller's workspace. Every
+ * /campaign/:id/* endpoint goes through this so one tenant cannot pause,
+ * cancel or read another tenant's campaign by guessing its id.
+ */
+async function ownedCampaign(req: Request, res: Response) {
+  const ws = (req as AuthenticatedRequest).workspaceId;
+  const c = await campaignRepository.findById(req.params.id, ws);
+  if (!c) {
+    res.status(404).json({ success: false, error: "Campaign not found." });
+    return null;
+  }
+  return c;
 }
 
 export class LeadDiscoveryController {
@@ -293,15 +310,17 @@ export class LeadDiscoveryController {
    */
   public static async send(req: AuthenticatedRequest, res: Response): Promise<void> {
     const { id: campaignId } = req.params;
-    const campaign = await campaignRepository.findById(campaignId);
-    if (!campaign) {
-      res.status(404).json({ success: false, error: "Campaign not found." });
-      return;
-    }
+    const campaign = await ownedCampaign(req, res);
+    if (!campaign) return;
     // Provider-neutral: any account (SES, SMTP, Gmail OAuth, Outlook OAuth)
-    // is fine — emailDispatch picks the right one per send. At least one
-    // provider's credentials must be present at boot time.
-    if (!config.awsAccessKeyId && !config.googleClientId && !config.microsoftClientId) {
+    // is fine — emailDispatch picks the right one per send. Previously this
+    // returned 503 whenever SES/Google/Microsoft env creds were absent, even
+    // when the workspace had a perfectly good generic SMTP mailbox.
+    const ws = req.workspaceId;
+    const hasMailbox =
+      (await emailAccountRepository.list(ws)).some((a: any) => a.isActive && !a.deletedAt) ||
+      (await smtpRepository.list(ws)).length > 0;
+    if (!hasMailbox && !config.awsAccessKeyId && !config.googleClientId && !config.microsoftClientId) {
       res.status(503).json({
         success: false,
         error: "No email provider is available. Add SES creds, Google OAuth, Microsoft OAuth, or a generic SMTP account.",
@@ -328,16 +347,19 @@ export class LeadDiscoveryController {
   }
 
   public static async pause(req: Request, res: Response): Promise<void> {
+    if (!(await ownedCampaign(req, res))) return;
     const { paused } = await pauseCampaign(req.params.id);
     res.json({ success: true, paused });
   }
 
   public static async resume(req: Request, res: Response): Promise<void> {
+    if (!(await ownedCampaign(req, res))) return;
     const { resumed } = await resumeCampaign(req.params.id);
     res.json({ success: true, resumed });
   }
 
   public static async cancel(req: Request, res: Response): Promise<void> {
+    if (!(await ownedCampaign(req, res))) return;
     const { cancelled, removedJobs } = await cancelCampaign(req.params.id);
     res.json({ success: true, cancelled, removedJobs });
   }
@@ -348,16 +370,14 @@ export class LeadDiscoveryController {
   }
 
   public static async getCampaign(req: Request, res: Response): Promise<void> {
-    const c = await campaignRepository.findById(req.params.id);
-    if (!c) {
-      res.status(404).json({ success: false, error: "Campaign not found." });
-      return;
-    }
+    const c = await ownedCampaign(req, res);
+    if (!c) return;
     const emails = await emailRepository.listByCampaign(req.params.id);
     res.json({ success: true, campaign: c, emails });
   }
 
   public static async getCampaignStats(req: Request, res: Response): Promise<void> {
+    if (!(await ownedCampaign(req, res))) return;
     const stats = await emailRepository.statsByCampaign(req.params.id);
     res.json({ success: true, stats });
   }

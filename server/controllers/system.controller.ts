@@ -220,14 +220,16 @@ export class SystemController {
   public static async getQueue(req: Request, res: Response): Promise<void> {
     const campaignId = (req.query.campaignId as string) || undefined;
     const status = (req.query.status as any) || undefined;
-    const page = parseInt((req.query.page as string) || "1", 10);
-    const limit = Math.min(200, parseInt((req.query.limit as string) || "50", 10));
-    const { items, total } = await queueRepository.listPage({ campaignId, status }, page, limit);
+    // Clamp: ?page=0 / ?page=abc used to produce a negative/NaN OFFSET → 500.
+    const page = Math.max(1, parseInt((req.query.page as string) || "1", 10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt((req.query.limit as string) || "50", 10) || 50));
+    const workspaceId = (req as any).workspaceId as string | undefined;
+    const { items, total } = await queueRepository.listPage({ campaignId, status, workspaceId }, page, limit);
     res.json({ success: true, data: items, meta: { page, limit, total } });
   }
 
   public static async retryQueueItem(req: Request, res: Response): Promise<void> {
-    const ok = await queueService.retryQueueItem(req.params.id);
+    const ok = await queueService.retryQueueItem(req.params.id, (req as any).workspaceId);
     if (!ok) {
       res.status(404).json({ success: false, error: "Queue item not found." });
       return;
@@ -236,12 +238,12 @@ export class SystemController {
   }
 
   public static async retryCampaignQueue(req: Request, res: Response): Promise<void> {
-    const n = await queueService.retryCampaignQueue(req.params.campaignId);
+    const n = await queueService.retryCampaignQueue(req.params.campaignId, (req as any).workspaceId);
     res.json({ success: true, message: `Re-queued ${n} failed dispatches.` });
   }
 
   public static async deleteQueueItem(req: Request, res: Response): Promise<void> {
-    const ok = await queueService.deleteQueueItem(req.params.id);
+    const ok = await queueService.deleteQueueItem(req.params.id, (req as any).workspaceId);
     if (!ok) {
       res.status(404).json({ success: false, error: "Queue item not found." });
       return;
@@ -249,8 +251,8 @@ export class SystemController {
     res.json({ success: true });
   }
 
-  public static async clearFailedQueue(_req: Request, res: Response): Promise<void> {
-    const n = await queueService.clearFailedItems();
+  public static async clearFailedQueue(req: Request, res: Response): Promise<void> {
+    const n = await queueService.clearFailedItems((req as any).workspaceId);
     res.json({ success: true, message: `Pruned ${n} failed queue records.` });
   }
 

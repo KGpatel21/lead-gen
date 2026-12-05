@@ -35,6 +35,7 @@ import { rateLimiter } from "../middleware/rateLimiter.middleware";
 import { csrfProtection } from "../middleware/csrf.middleware";
 import { validatePayload } from "../middleware/validation.middleware";
 import { SecurityRole } from "../../src/types";
+import { McpTokenController } from "../mcp";
 
 /**
  * Convenience: middleware chain that requires an authenticated request AND
@@ -149,7 +150,8 @@ router.post(
 // --- SYSTEM & AUTOMATION ---
 router.get("/dashboard/stats", authenticateJwt, SystemController.getDashboardStats);
 router.post("/testing/verify", authenticateJwt, SystemController.verifyDiagnostics);
-router.post("/testing/clear-database", authenticateJwt, SystemController.clearDatabase);
+// Wipes every tenant's data (dev only). Was reachable by any logged-in user.
+router.post("/testing/clear-database", authenticateJwt, requireRole([SecurityRole.ADMIN]), SystemController.clearDatabase);
 
 // Replies (Inbox)
 router.get("/replies", authenticateJwt, SystemController.getReplies);
@@ -336,5 +338,10 @@ router.get("/sync/oauth/microsoft", SyncController.initiateMicrosoftOAuth);
 router.get("/sync/oauth/microsoft/callback", SyncController.handleMicrosoftCallback);
 router.get("/sync/accounts", authenticateJwt, SyncController.getSyncedAccounts);
 router.post("/sync/trigger", authenticateJwt, SyncController.triggerManualSync);
+
+// --- CLAUDE MCP: personal access tokens + connector status ---
+router.get("/mcp/tokens", ...authWithWorkspace, McpTokenController.list);
+router.post("/mcp/tokens", ...authWithWorkspace, McpTokenController.create);
+router.delete("/mcp/tokens/:id", ...authWithWorkspace, McpTokenController.revoke);
 
 export default router;

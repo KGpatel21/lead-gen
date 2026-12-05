@@ -39,6 +39,8 @@ jobs:
         run: npm ci --no-audit --no-fund --prefer-offline
       - name: TypeScript check
         run: npm run lint
+      - name: Claude MCP tool coverage
+        run: npm run check:mcp
 
   build:
     name: Build Docker images

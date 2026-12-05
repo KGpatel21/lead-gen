@@ -16,6 +16,32 @@ import { AuthenticatedRequest } from "../middleware/auth.middleware";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Minimal RFC-4180 CSV parser (quotes, escaped quotes, CRLF, embedded newlines). */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { cell += '"'; i++; } else { inQuotes = false; }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"') { inQuotes = true; continue; }
+    if (ch === ",") { row.push(cell); cell = ""; continue; }
+    if (ch === "\r") continue;
+    if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; continue; }
+    cell += ch;
+  }
+  if (cell !== "" || row.length > 0) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
 export class CampaignController {
   public static async getCampaigns(req: AuthenticatedRequest, res: Response): Promise<void> {
     const data = await campaignRepository.list(req.workspaceId!);
@@ -176,12 +202,14 @@ export class CampaignController {
       return;
     }
 
-    const lines = csvText.split(/\r?\n/).filter((l: string) => l.trim() !== "");
+    // RFC-4180 aware parse: quoted cells may contain commas, escaped quotes
+    // ("") and newlines. The previous split(",") mangled e.g. "Echo, Inc".
+    const lines = parseCsv(csvText).filter((row) => row.some((c) => c.trim() !== ""));
     if (lines.length === 0) {
       res.status(400).json({ success: false, error: "CSV file is empty." });
       return;
     }
-    const headers = lines[0].split(",").map((h: string) => h.replace(/"/g, "").trim().toLowerCase());
+    const headers = lines[0].map((h: string) => h.replace(/^\uFEFF/, "").trim().toLowerCase());
     const emailIdx = headers.findIndex((h: string) => h.includes("email"));
     const firstIdx = headers.findIndex((h: string) => h.includes("first") || h === "name");
     const lastIdx  = headers.findIndex((h: string) => h.includes("last"));
@@ -195,7 +223,7 @@ export class CampaignController {
 
     let successCount = 0, dupCount = 0, invalidCount = 0;
     for (let i = 1; i < lines.length; i++) {
-      const cells = lines[i].split(",").map((c: string) => c.replace(/"/g, "").trim());
+      const cells = lines[i].map((c: string) => c.trim());
       const email = cells[emailIdx];
       if (!email || !EMAIL_REGEX.test(email)) { invalidCount++; continue; }
       const dupe = await leadRepository.findByEmailInCampaign(campaignId, email, req.workspaceId!);

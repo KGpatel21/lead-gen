@@ -63,6 +63,7 @@ export class CampaignAutomationController {
     if (!camp) { bad(res, "campaign not found", 404); return; }
     const b = req.body || {};
     if (typeof b.stepIndex !== "number") { bad(res, "stepIndex required"); return; }
+    if (b.mode !== undefined && !["ai", "manual"].includes(b.mode)) { bad(res, "mode must be ai|manual"); return; }
     const step = await sequenceStepRepository.create({
       workspaceId: req.workspaceId!,
       campaignId: id,
