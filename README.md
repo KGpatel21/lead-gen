@@ -75,6 +75,7 @@ Postgres — email_events + emails.status = SENT
 - [Health & Metrics](#health--metrics)
 - [Testing](#testing)
 - [Troubleshooting](#troubleshooting)
+- [Run on your PC, portal on Vercel, data in Excel](#run-on-your-pc-portal-on-vercel-data-in-excel)
 - [Claude MCP connector](#claude-mcp-connector-control-the-portal-from-claude)
 - [Known Issues](#known-issues)
 - [Roadmap](#roadmap)
@@ -870,6 +871,21 @@ GEMINI_API_KEY=AIzaSy...        # gemini (also used by the LLM path)
 OLLAMA_BASE_URL=http://ollama:11434  # local models
 ```
 
+## Run on your PC, portal on Vercel, data in Excel
+
+Double-click **`start-local.cmd`** (Windows) to run the backend on this PC
+(Redis, build and `.env` handled for you); deploy the frontend to Vercel with
+the included `vercel.json`. The database is selectable — **Excel workbook in
+the repo** (`data/outbound-db.xlsx`, default), **local database**, or
+**server Postgres** — and the sidebar badge + Settings → *Where your data
+lives* show which one is active. `data/sales-leads.xlsx` and
+`data/job-applicants.xlsx` are kept up to date automatically, job applicants
+are imported from the website's Google Sheet, and replies / one-off emails can
+be sent now or scheduled (also by Claude). Full guide:
+**[docs/LOCAL_AND_VERCEL.md](docs/LOCAL_AND_VERCEL.md)**.
+
+---
+
 ## Claude MCP connector (control the portal from Claude)
 
 The backend exposes a remote [MCP](https://modelcontextprotocol.io) server at
@@ -877,7 +893,7 @@ The backend exposes a remote [MCP](https://modelcontextprotocol.io) server at
 you: "pause the dentists campaign", "add these 20 leads to Austin Roofers and
 start it", "cancel everything still queued in Q4 Promo", "what replied today?".
 
-**137 tools** cover every API route: campaigns (create, edit, start/resume,
+**151 tools** cover every API route: campaigns (create, edit, start/resume,
 pause, cancel, send, clone, archive, delete), leads (add, bulk, CSV import,
 edit, CRM stage, send now, AI research), sequences and prospects, holidays,
 follow-up rules, lead discovery, replies, agents/automation, queue

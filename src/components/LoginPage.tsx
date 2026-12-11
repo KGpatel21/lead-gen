@@ -8,6 +8,7 @@ import { Mail, Lock, User, Loader2, LogIn, UserPlus } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { ApiError } from "../api/client";
+import BackendPicker from "./BackendPicker";
 
 type Mode = "login" | "register";
 
@@ -169,6 +170,10 @@ export default function LoginPage() {
             )}
           </div>
         </form>
+
+        <div className="mt-4 bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+          <BackendPicker />
+        </div>
 
         <p className="text-center text-xs text-slate-400 dark:text-slate-500 mt-6">
           The first account registered on a fresh database becomes the workspace admin.

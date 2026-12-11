@@ -36,6 +36,8 @@ import { csrfProtection } from "../middleware/csrf.middleware";
 import { validatePayload } from "../middleware/validation.middleware";
 import { SecurityRole } from "../../src/types";
 import { McpTokenController } from "../mcp";
+import { StorageController } from "../controllers/storage.controller";
+import { MailController } from "../controllers/mail.controller";
 
 /**
  * Convenience: middleware chain that requires an authenticated request AND
@@ -44,6 +46,25 @@ import { McpTokenController } from "../mcp";
 const authWithWorkspace = [authenticateJwt, workspaceContextMiddleware] as any[];
 
 const router = Router();
+
+// Express 4 does not catch rejected promises from async handlers: a thrown
+// error left the request hanging with no response (and a Claude tool call
+// waiting ~3 min). Route every handler's rejection to the error handler.
+function catchAsync(fn: any) {
+  if (typeof fn !== "function" || fn.length === 4) return fn;
+  return function (this: unknown, req: any, res: any, next: any) {
+    try {
+      const out = fn.call(this, req, res, next);
+      if (out && typeof out.then === "function") out.catch(next);
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+for (const m of ["get", "post", "put", "patch", "delete"] as const) {
+  const original = (router as any)[m].bind(router);
+  (router as any)[m] = (path: any, ...handlers: any[]) => original(path, ...handlers.flat().map(catchAsync));
+}
 
 // Apply global route hardening middlewares
 router.use(rateLimiter);
@@ -156,7 +177,8 @@ router.post("/testing/clear-database", authenticateJwt, requireRole([SecurityRol
 // Replies (Inbox)
 router.get("/replies", authenticateJwt, SystemController.getReplies);
 router.put("/replies/:id/read", authenticateJwt, SystemController.readReply);
-router.post("/replies/:id/send", authenticateJwt, SystemController.sendReplyMessage);
+// Real send from your mailbox, now or at sendAt (was a stub that only logged).
+router.post("/replies/:id/send", ...authWithWorkspace, MailController.reply);
 router.post("/replies/:id/ai-reply", authenticateJwt, SystemController.generateAiReply);
 router.post("/replies/classify-preview", authenticateJwt, SystemController.classifyReplyPreview);
 
@@ -338,6 +360,28 @@ router.get("/sync/oauth/microsoft", SyncController.initiateMicrosoftOAuth);
 router.get("/sync/oauth/microsoft/callback", SyncController.handleMicrosoftCallback);
 router.get("/sync/accounts", authenticateJwt, SyncController.getSyncedAccounts);
 router.post("/sync/trigger", authenticateJwt, SyncController.triggerManualSync);
+
+// --- STORAGE: which database is active (Excel / local / server) ---
+router.get("/storage", ...authWithWorkspace, StorageController.status);
+router.post("/storage/save", ...authWithWorkspace, StorageController.save);
+router.post("/storage/reload", ...authWithWorkspace, requireRole([SecurityRole.ADMIN]), StorageController.reload);
+router.post("/storage/switch", ...authWithWorkspace, requireRole([SecurityRole.ADMIN]), StorageController.switchMode);
+router.get("/storage/files/:which", ...authWithWorkspace, StorageController.download);
+
+// --- JOB APPLICANTS: import from the website's Google Sheet ---
+router.get("/applicants/settings", ...authWithWorkspace, StorageController.getApplicantSettings);
+router.put("/applicants/settings", ...authWithWorkspace, StorageController.saveApplicantSettings);
+router.post("/applicants/sync", ...authWithWorkspace, StorageController.syncApplicants);
+
+// --- MAIL: inbox, replies, one-off emails, scheduled outbox ---
+router.get("/mail/inbox", ...authWithWorkspace, MailController.inbox);
+router.get("/mail/inbox/:id", ...authWithWorkspace, MailController.message);
+router.post("/mail/replies/bulk", ...authWithWorkspace, MailController.replyBulk);
+router.post("/mail/send", ...authWithWorkspace, MailController.send);
+router.post("/mail/send-bulk", ...authWithWorkspace, MailController.sendBulk);
+router.get("/mail/outbox", ...authWithWorkspace, MailController.outbox);
+router.post("/mail/outbox/:id/cancel", ...authWithWorkspace, MailController.cancel);
+router.put("/mail/outbox/:id", ...authWithWorkspace, MailController.update);
 
 // --- CLAUDE MCP: personal access tokens + connector status ---
 router.get("/mcp/tokens", ...authWithWorkspace, McpTokenController.list);

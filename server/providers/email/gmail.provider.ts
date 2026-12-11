@@ -180,7 +180,8 @@ export class GmailOAuthProvider implements EmailProvider {
     const resp = await fetch(GMAIL_SEND, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ raw }),
+      // threadId keeps a reply inside the original Gmail conversation.
+      body: JSON.stringify({ raw, ...(payload.providerHints?.gmailThreadId ? { threadId: payload.providerHints.gmailThreadId } : {}) }),
     });
     const json = (await resp.json().catch(() => ({}))) as any;
     if (!resp.ok) {

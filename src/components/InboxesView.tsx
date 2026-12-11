@@ -18,6 +18,7 @@ import {
   PlusCircle,
   HelpCircle
 } from "lucide-react";
+import MailboxesPanel from "./MailboxesPanel";
 import { SmtpAccount, WarmupPhase } from "../types";
 
 interface InboxesViewProps {
@@ -101,6 +102,8 @@ export default function InboxesView({
   return (
     <div className="flex-1 p-8 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 overflow-y-auto font-sans transition-colors duration-200" id="inboxes-view-wrapper">
       
+      <MailboxesPanel />
+
       <div className="flex justify-between items-center mb-8" id="inbox-header">
         <div>
           <span className="text-[10px] font-mono text-indigo-500 dark:text-indigo-400 font-bold uppercase tracking-wider">SMTP Rotation & Delivery</span>

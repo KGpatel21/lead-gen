@@ -33,6 +33,8 @@ import { initDatabase, pool } from "./server/services/db.service";
 import { redisService } from "./server/services/redis.service";
 import apiRouter from "./server/routes/api.routes";
 import { mountMcp } from "./server/mcp";
+import { corsMiddleware } from "./server/middleware/cors.middleware";
+import { storage } from "./server/db/storage/storageManager";
 import { queueWorker } from "./server/workers/queue.worker";
 import { webSocketService } from "./server/services/websocket.service";
 import { queueRepository, campaignRepository, replyRepository, smtpRepository, auditRepository } from "./server/db/repositories";
@@ -60,6 +62,9 @@ app.set("trust proxy", 1);
 // the API router, so it only ever counted non-API hits).
 let httpRequestsTotal = 0;
 app.use((_req, _res, next) => { httpRequestsTotal++; next(); });
+
+// Let the portal frontend on another origin (Vercel) call this backend.
+app.use(corsMiddleware);
 
 app.use(requestContextMiddleware);
 app.use(
@@ -182,6 +187,8 @@ app.get("/health", async (_req: Request, res: Response) => {
   try {
     const r = await pool.query("SELECT 1 AS ok");
     services.postgres = r.rows[0]?.ok === 1 ? "CONNECTED" : "DEGRADED";
+    // Which database is active: excel | local | server (details: GET /api/storage).
+    services.storage = storage.mode;
   } catch (err: any) {
     services.postgres = `ERROR: ${err.message}`;
   }
@@ -279,6 +286,24 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
 async function startFullStackServer(): Promise<void> {
   log.info({ nodeEnv: config.nodeEnv }, "boot start");
   await initDatabase();
+
+  // Keep data/sales-leads.xlsx + data/job-applicants.xlsx current, and pull
+  // new job applicants from the website's Google Sheet in the background.
+  {
+    const { writeLeadWorkbooks } = await import("./server/services/leadWorkbooks.service");
+    const { startApplicantAutoSync } = await import("./server/services/applicants.service");
+    storage.viewWriter = writeLeadWorkbooks;
+    storage.scheduleViews(1000);
+    // Server-database mode has no write hook, so also refresh every 2 min.
+    setInterval(() => storage.scheduleViews(0), 120_000).unref();
+    // …and refresh the Excel copy of a server/local database every 10 min
+    // (catches writes made inside transactions, which skip the write hook).
+    setInterval(() => storage.scheduleMirror(0), 600_000).unref();
+    startApplicantAutoSync();
+    // Sends scheduled replies / one-off emails when they're due.
+    const { startOutboxTicker } = await import("./server/services/outbox.service");
+    startOutboxTicker();
+  }
 
   try {
     const p = await redisService.ping();
@@ -393,6 +418,8 @@ async function gracefulShutdown(signal: string, timeoutMs = 30_000): Promise<voi
     try { await sequenceTickQueue.close(); } catch { /* ignore */ }
     try { await sequenceAdvanceQueue.close(); } catch { /* ignore */ }
     try { await (redisService.getClient() as any).quit(); } catch { /* ignore */ }
+    // Excel mode: write any unsaved changes to the workbook before exiting.
+    try { await storage.shutdown(); } catch { /* ignore */ }
     try { await pool.end(); } catch { /* ignore */ }
 
     clearTimeout(hardKill);
@@ -406,6 +433,9 @@ async function gracefulShutdown(signal: string, timeoutMs = 30_000): Promise<voi
 
 process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
 process.on("SIGINT",  () => void gracefulShutdown("SIGINT"));
+// Windows: closing the console window sends SIGHUP (~10 s to exit) — flush
+// the Excel workbook instead of losing the last changes.
+process.on("SIGHUP",  () => void gracefulShutdown("SIGHUP" as any));
 
 // Keep the server alive if an async route handler rejects without next(err).
 process.on("unhandledRejection", (reason: any) => {

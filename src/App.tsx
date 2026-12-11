@@ -281,7 +281,7 @@ function AuthedApp() {
 
   const handleSendReply = async (id: string, body: string) => {
     await repliesApi.send(id, body);
-    toast.success("Response recorded.");
+    toast.success("Reply sent from your mailbox.");
   };
 
   const renderMainView = () => {

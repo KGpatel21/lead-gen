@@ -14,6 +14,7 @@
 
 import { pool, pingDatabase } from "../db/pool";
 import { runMigrations } from "../db/migrations";
+import { storage } from "../db/storage/storageManager";
 import {
   agentRepository,
   auditRepository,
@@ -24,11 +25,15 @@ import { AuditLog } from "./db.service.types";
 let bootstrapPromise: Promise<void> | null = null;
 
 async function bootstrap(): Promise<void> {
+  // Pick + connect the storage (Excel / local / server; may fall back to Excel).
+  await storage.init();
   await runMigrations();
+  // Excel mode: load the workbook. After a mode switch: import the snapshot.
+  await storage.afterMigrations();
   await agentRepository.ensureDefaults(DEFAULT_AGENTS);
   const ok = await pingDatabase();
   if (!ok) throw new Error("[db.service] Post-migration ping returned no rows");
-  console.log("[db.service] bootstrap complete; PostgreSQL is the sole source of truth.");
+  console.log(`[db.service] bootstrap complete; storage=${storage.mode}.`);
 }
 
 export function initDatabase(): Promise<void> {

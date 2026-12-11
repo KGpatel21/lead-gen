@@ -100,7 +100,9 @@ export const config: AppConfig = {
   port: parseInt(process.env.PORT || "3000", 10),
   appUrl: process.env.APP_URL?.trim() || "http://localhost:3000",
 
-  databaseUrl: required("DATABASE_URL"),
+  // Only needed for STORAGE_MODE=server (or local mode pointed at a local
+  // Postgres install). Excel and embedded-local modes need no database URL.
+  databaseUrl: optional("DATABASE_URL") || "",
   redisUrl: required("REDIS_URL"),
 
   // Separate secrets — each falls back to JWT_SECRET so this migration is

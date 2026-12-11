@@ -51,6 +51,56 @@ export const session = {
 };
 
 // ------------------------------------------------------------------
+// Backend address
+// ------------------------------------------------------------------
+// The portal can talk to a backend on another origin: e.g. the frontend on
+// Vercel and the backend on your PC (http://localhost:3000) or a server.
+// Order: the choice saved on the sign-in screen → VITE_API_BASE_URL baked
+// in at build time → same origin as the page.
+
+const API_BASE_KEY = "outbound.apiBase";
+
+function cleanBase(v: string | null | undefined): string {
+  return (v || "").trim().replace(/\/+$/, "").replace(/\/api$/, "");
+}
+
+export const backend = {
+  /** "" means same origin as the page. */
+  getBase(): string {
+    const saved = localStorage.getItem(API_BASE_KEY);
+    if (saved !== null) return cleanBase(saved);
+    return this.buildDefault();
+  },
+  /** Pass null to go back to the build default. */
+  setBase(v: string | null): void {
+    if (v === null) localStorage.removeItem(API_BASE_KEY);
+    else localStorage.setItem(API_BASE_KEY, cleanBase(v));
+  },
+  buildDefault(): string {
+    const baked = cleanBase(import.meta.env.VITE_API_BASE_URL);
+    if (baked) return baked;
+    // A Vercel deployment has no backend of its own: default to this PC.
+    if (/\.vercel\.app$/i.test(window.location.hostname)) return "http://localhost:3000";
+    return "";
+  },
+  /** Absolute URL for an /api path (for links and downloads). */
+  url(path: string): string {
+    return `${this.getBase()}${path.startsWith("/") ? path : `/${path}`}`;
+  },
+  label(): string {
+    const b = this.getBase();
+    if (!b) return "Same server as this page";
+    try {
+      const u = new URL(b);
+      if (u.hostname === "localhost" || u.hostname === "127.0.0.1") return `This computer (${u.host})`;
+      return u.host;
+    } catch {
+      return b;
+    }
+  },
+};
+
+// ------------------------------------------------------------------
 // Error class
 // ------------------------------------------------------------------
 
@@ -85,6 +135,25 @@ function fireSessionExpired(): void {
 }
 
 // ------------------------------------------------------------------
+// Backend reachability (for the status pill)
+// ------------------------------------------------------------------
+type ReachHandler = (ok: boolean) => void;
+const reachHandlers = new Set<ReachHandler>();
+let lastReach: boolean | null = null;
+export const backendReachability = {
+  get: () => lastReach,
+  set(ok: boolean) {
+    if (ok === lastReach) return;
+    lastReach = ok;
+    for (const h of reachHandlers) { try { h(ok); } catch { /* ignore */ } }
+  },
+  subscribe(h: ReachHandler): () => void {
+    reachHandlers.add(h);
+    return () => reachHandlers.delete(h);
+  },
+};
+
+// ------------------------------------------------------------------
 // Interceptor
 // ------------------------------------------------------------------
 
@@ -103,13 +172,28 @@ window.fetch = async function patchedFetch(input, init) {
   if (!shouldIntercept(input)) {
     return originalFetch(input, init);
   }
+  // Route /api calls to the chosen backend (no-op when same origin).
+  const base = backend.getBase();
+  if (base) {
+    if (typeof input === "string") input = `${base}${input}`;
+    else if (input instanceof URL) input = `${base}${input.pathname}${input.search}`;
+    else input = new Request(`${base}${new URL(input.url).pathname}${new URL(input.url).search}`, input);
+  }
   const token = session.getToken();
   const headers = new Headers(init?.headers || {});
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
   const patchedInit: RequestInit = { ...init, headers };
-  const response = await originalFetch(input, patchedInit);
+  let response: Response;
+  try {
+    response = await originalFetch(input, patchedInit);
+  } catch (err) {
+    // Network failure: most often the backend on your PC isn't running.
+    backendReachability.set(false);
+    throw err;
+  }
+  backendReachability.set(true);
 
   if (response.status === 401) {
     // Don't fire for the auth endpoints themselves — a bad login is not a

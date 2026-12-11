@@ -23,6 +23,7 @@ import {
   GitBranch,
   BookOpen
 } from "lucide-react";
+import { StorageStatusPill } from "./StorageStatus";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 
@@ -168,6 +169,10 @@ export default function Sidebar({ currentView, setView, activeCampaigns, theme, 
               Dark
             </button>
           </div>
+        </div>
+
+        <div className="mb-2">
+          <StorageStatusPill onOpen={() => setView("settings")} />
         </div>
 
         <div className="p-2.5 bg-slate-800/40 rounded-lg border border-slate-800/60" id="user-profile-summary">

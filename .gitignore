@@ -6,3 +6,16 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# ---- Storage (see docs/LOCAL_AND_VERCEL.md) ----
+# Excel workbooks in data/ ARE committed (the Excel database lives in the repo).
+# Per-machine files are not:
+data/local-db/
+data/storage.json
+data/integrations.json
+data/switch-snapshot*
+data/*.writing*
+data/.download-*
+data/~$*
+.local/
+dump.rdb

@@ -152,7 +152,11 @@ export class OutlookOAuthProvider implements EmailProvider {
     const internetMessageHeaders: Array<{ name: string; value: string }> = [];
     if (payload.trackingId) internetMessageHeaders.push({ name: "x-email-id", value: payload.trackingId });
     if (payload.campaignId) internetMessageHeaders.push({ name: "x-campaign-id", value: payload.campaignId });
-    for (const [n, v] of Object.entries(payload.headers || {})) internetMessageHeaders.push({ name: n.toLowerCase(), value: v });
+    // Graph only accepts custom headers named x-…; anything else (List-Unsubscribe,
+    // In-Reply-To, …) makes it reject the whole message with HTTP 400.
+    for (const [n, v] of Object.entries(payload.headers || {})) {
+      if (/^x-/i.test(n)) internetMessageHeaders.push({ name: n.toLowerCase(), value: v });
+    }
 
     const body = {
       message: {

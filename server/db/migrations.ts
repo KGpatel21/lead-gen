@@ -1105,6 +1105,37 @@ const STATEMENTS: string[] = [
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens (user_id, kind)`,
+
+  // ---- Outbox: one-off emails and replies, sent now or at a set time ----
+  `CREATE TABLE IF NOT EXISTS outbox (
+    id                VARCHAR PRIMARY KEY,
+    workspace_id      VARCHAR NOT NULL,
+    kind              VARCHAR NOT NULL,          -- reply | direct
+    reply_id          VARCHAR,
+    lead_id           VARCHAR,
+    campaign_id       VARCHAR,
+    account_id        VARCHAR,
+    to_email          VARCHAR NOT NULL,
+    subject           TEXT NOT NULL,
+    body_text         TEXT NOT NULL,
+    body_html         TEXT,
+    in_reply_to       TEXT,
+    references_header TEXT,
+    thread_id         VARCHAR,
+    status            VARCHAR NOT NULL,          -- scheduled | sending | sent | failed | cancelled
+    send_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    sent_at           TIMESTAMPTZ,
+    message_id        VARCHAR,
+    from_email        VARCHAR,
+    error             TEXT,
+    attempts          INTEGER NOT NULL DEFAULT 0,
+    created_by        VARCHAR,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_outbox_due ON outbox (status, send_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_outbox_reply ON outbox (reply_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_outbox_ws ON outbox (workspace_id, created_at DESC)`,
 ];
 
 export async function runMigrations(): Promise<void> {

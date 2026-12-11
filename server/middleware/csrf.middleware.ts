@@ -4,6 +4,7 @@
  */
 
 import { Request, Response, NextFunction } from "express";
+import { isAllowedOrigin } from "./cors.middleware";
 
 /**
  * Validates request origin headers to protect against cross-site request forgery.
@@ -17,7 +18,10 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
     }
     const origin = req.headers.origin;
     const host = req.headers.host;
-    if (origin && host && !origin.includes(host) && !host.includes("localhost") && !host.includes("127.0.0.1") && !host.includes("run.app")) {
+    // Same origin, localhost, or a frontend listed in CORS_ORIGINS (e.g. the
+    // Vercel-hosted portal). Exact host match — the old substring check let
+    // "https://evil-yourdomain.com" through for host "yourdomain.com".
+    if (origin && host && !isAllowedOrigin(origin, host) && !host.includes("localhost") && !host.includes("127.0.0.1") && !host.includes("run.app")) {
       res.status(403).json({ success: false, error: "CSRF verification failed: Invalid origin headers." });
       return;
     }

@@ -126,26 +126,6 @@ export class SystemController {
     res.json({ success: true, reply: r });
   }
 
-  public static async sendReplyMessage(req: AuthenticatedRequest, res: Response): Promise<void> {
-    const { id } = req.params;
-    const { messageText } = req.body;
-    if (typeof messageText !== "string" || messageText.trim() === "") {
-      res.status(400).json({ success: false, error: "messageText is required." });
-      return;
-    }
-    const reply = await replyRepository.findById(id, req.workspaceId);
-    if (!reply) {
-      res.status(404).json({ success: false, error: "Reply not found." });
-      return;
-    }
-    // Real outbound send from an inbox requires a linked SMTP account.
-    // For now, log the manual response — Phase 2 wires IMAP/SMTP threading.
-    await logAudit(`Manual reply drafted to ${reply.leadEmail}`, "REPLY", {
-      details: messageText.slice(0, 200),
-    });
-    res.json({ success: true, message: "Response recorded. Outbound send will ship in Phase 2 (IMAP threading)." });
-  }
-
   public static async generateAiReply(req: AuthenticatedRequest, res: Response): Promise<void> {
     const reply = await replyRepository.findById(req.params.id, req.workspaceId);
     if (!reply) {

@@ -125,6 +125,11 @@ services:
       REDIS_URL:    ${REDIS_URL_DOCKER:-redis://redis:6379}
       APP_URL:      ${APP_URL:-https://localhost}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-${APP_URL:-https://localhost}}
+      # Server deployment keeps using the compose Postgres (see docs/LOCAL_AND_VERCEL.md).
+      STORAGE_MODE: ${STORAGE_MODE:-server}
+      STORAGE_FALLBACK_TO_EXCEL: ${STORAGE_FALLBACK_TO_EXCEL:-false}
+      EXCEL_MIRROR: ${EXCEL_MIRROR:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
       # Claude MCP connector: public https URL of this portal (defaults to APP_URL).
       MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
       # Secrets — the .env file ships strong defaults; :- (not :?) so

@@ -33,6 +33,7 @@ const GENERIC_ONLY = new Set<string>([
   "GET /prompts/:", "POST /prompts/:/duplicate",
   "GET /templates/v2", "POST /templates/v2", "PUT /templates/v2/:", "POST /templates/v2/:/duplicate", "POST /templates/v2/:/preview", "GET /templates/v2/:/history", "DELETE /templates/v2/:",
   "GET /mcp/tokens", "POST /mcp/tokens", "DELETE /mcp/tokens/:",
+  "POST /storage/reload", "GET /storage/files/:",
 ]);
 
 const norm = (m: string, p: string) => `${m.toUpperCase()} ${p.replace(/:\w+/g, ":").replace(/\{\w+\}/g, ":")}`;

@@ -15,6 +15,9 @@ import {
   Key
 } from "lucide-react";
 import ClaudeConnectorPanel from "./ClaudeConnectorPanel";
+import { StoragePanel } from "./StorageStatus";
+import ApplicantsPanel from "./ApplicantsPanel";
+import BackendPicker from "./BackendPicker";
 
 export default function SettingsView() {
   const [minDelay, setMinDelay] = useState(120);
@@ -164,6 +167,17 @@ export default function SettingsView() {
               </p>
             </div>
           </div>
+
+          {/* Where the data lives: Excel / local / server */}
+          <StoragePanel />
+
+          {/* Which backend this browser talks to */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
+            <BackendPicker />
+          </div>
+
+          {/* Job applicants from the website's Google Sheet */}
+          <ApplicantsPanel />
 
           {/* Claude MCP connector */}
           <ClaudeConnectorPanel />
